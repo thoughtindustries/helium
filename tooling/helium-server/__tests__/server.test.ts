@@ -39,7 +39,12 @@ async function start(env: 'production' | 'development', endpoint: string | null 
     ssrLoadModule: async () => ({ renderPage: mockRenderPage }),
     middlewares: (_req: unknown, _res: unknown, next: () => void) => next()
   };
-  const app = await setup('/root', env === 'development' ? viteDevServer : null, 3000);
+  // a root with no dist/client, so express.static always falls through
+  const app = await setup(
+    `${__dirname}/no-such-root`,
+    env === 'development' ? viteDevServer : null,
+    3000
+  );
   const listening: Server = app.listen(0);
   server = listening;
   const { port } = listening.address() as AddressInfo;
