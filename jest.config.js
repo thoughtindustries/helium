@@ -3,6 +3,9 @@
  * https://jestjs.io/docs/configuration
  */
 
+// Date fixtures and snapshots assume UTC (the CI runner's zone); workers inherit this.
+process.env.TZ = 'UTC';
+
 module.exports = {
   // All imported modules in your tests should be mocked automatically
   // automock: false,
