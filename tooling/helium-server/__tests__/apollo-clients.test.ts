@@ -5,9 +5,15 @@ jest.mock('isomorphic-unfetch', () => jest.fn());
 jest.mock('crypto-hash', () => ({ sha256: jest.fn(() => Promise.resolve('hash')) }));
 
 import fetch from 'isomorphic-unfetch';
+import { createHash } from 'crypto';
 import { gql } from '@apollo/client';
-import initPageContext from '../src/utilities/init-page-context';
+import srcInitPageContext from '../src/utilities/init-page-context';
 import makeApolloClient from '../src/utilities/make-apollo-client';
+
+// the deployed worker ships its own JS copy of initPageContext
+const workerInitPageContext = require('../worker/init-page-context').default;
+// what the CLI registers at deploy time
+const { buildFragmentMap, transformDoc, hashQuery } = require('../../cli/lib/helpers/graphql');
 
 const mockFetch = fetch as unknown as jest.Mock;
 const QUERY = gql`
@@ -27,7 +33,10 @@ const answer = (fetchMock: jest.Mock = mockFetch) =>
     );
   });
 
-describe('@thoughtindustries/helium-server initPageContext', () => {
+describe.each([
+  ['src', srcInitPageContext],
+  ['worker', workerInitPageContext as typeof srcInitPageContext]
+])('@thoughtindustries/helium-server initPageContext (%s)', (_name, initPageContext) => {
   beforeEach(() => mockFetch.mockReset());
 
   it('passes the page context to renderPage and returns its result', async () => {
@@ -83,6 +92,34 @@ describe('@thoughtindustries/helium-server initPageContext', () => {
     // Apollo normalizes header names to lower case
     expect(options.headers.authtoken).toBe('token');
     expect(JSON.parse(options.body)[0].extensions.persistedQuery.sha256Hash).toBe('hash');
+  });
+
+  it('sends the same persisted-query hash the CLI registers at deploy', async () => {
+    answer();
+    const sha256 = (query: string) => createHash('sha256').update(query).digest('hex');
+    const renderPage = jest.fn(async (ctx: any) => ctx);
+    const { apolloClient } = await initPageContext(
+      '/',
+      renderPage,
+      {},
+      {},
+      'https://instance.test/helium',
+      true,
+      sha256 as any,
+      null
+    );
+    const fragment = 'fragment AuthorName on Author { name }';
+    const operation = 'query Course($id: ID!) { course(id: $id) { id author { ...AuthorName } } }';
+
+    await apolloClient.query({
+      query: gql(operation + fragment),
+      variables: { id: '1' },
+      fetchPolicy: 'no-cache'
+    });
+
+    const sent = JSON.parse(mockFetch.mock.calls[0][1].body)[0].extensions.persistedQuery;
+    const registered = hashQuery(transformDoc(operation, buildFragmentMap([fragment])));
+    expect(sent.sha256Hash).toBe(registered.hash);
   });
 
   it('proxies through the local dev server when a port is given outside production', async () => {

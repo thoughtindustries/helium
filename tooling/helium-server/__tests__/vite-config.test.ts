@@ -1,11 +1,17 @@
 /**
  * @jest-environment node
  */
-jest.mock('vike/plugin', () => ({ __esModule: true, default: () => ({ name: 'vike-mock' }) }));
+let mockVikeLoadError: Error | undefined;
+jest.mock('vike/plugin', () => {
+  if (mockVikeLoadError) throw mockVikeLoadError;
+  return { __esModule: true, default: () => ({ name: 'vike-mock' }) };
+});
 
 import { baseConfig, createVikeConfig, tiConfig } from '../src/vite-config/vite.config';
 
 const pluginNames = (plugins: any[]) => plugins.flat().map(p => p && p.name);
+// @vitejs/plugin-react's internal plugin names change between versions
+const REACT_PLUGIN = expect.stringMatching(/^vite:react/);
 
 describe('@thoughtindustries/helium-server vite config', () => {
   it('keeps the settings deployments rely on', () => {
@@ -19,14 +25,14 @@ describe('@thoughtindustries/helium-server vite config', () => {
   });
 
   it('includes the react plugin', () => {
-    expect(pluginNames(baseConfig.plugins)).toContain('vite:react-babel');
+    expect(pluginNames(baseConfig.plugins)).toContainEqual(REACT_PLUGIN);
   });
 
   it('createVikeConfig appends the vike plugin after the base plugins', async () => {
     const config: Record<string, any> = await createVikeConfig();
     const names = pluginNames(config.plugins);
     expect(names[names.length - 1]).toBe('vike-mock');
-    expect(names).toContain('vite:react-babel');
+    expect(names).toContainEqual(REACT_PLUGIN);
     expect(config.build.manifest).toBe(true);
   });
 
@@ -45,11 +51,15 @@ describe('@thoughtindustries/helium-server vite config', () => {
   });
 
   it('createVikeConfig fails with a helpful error when vike cannot load', async () => {
+    mockVikeLoadError = new Error('boom');
     jest.resetModules();
-    jest.doMock('vike/plugin', () => {
-      throw new Error('boom');
-    });
-    const { createVikeConfig: create } = await import('../src/vite-config/vite.config');
-    await expect(create()).rejects.toThrow(/Failed to load vike plugin[\s\S]*boom/);
+    try {
+      const { createVikeConfig: create } = await import('../src/vite-config/vite.config');
+      await expect(create()).rejects.toThrow(/Failed to load vike plugin[\s\S]*boom/);
+    } finally {
+      // later tests get the working mock back
+      mockVikeLoadError = undefined;
+      jest.resetModules();
+    }
   });
 });

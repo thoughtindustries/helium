@@ -47,6 +47,7 @@ export type Course = Node & {
   slug: Scalars['Slug'];
   status: Status;
   author?: Maybe<Author>;
+  lessons?: Maybe<Array<Maybe<Scalars['String']>>>;
 };
 ",
   "prepend": Array [

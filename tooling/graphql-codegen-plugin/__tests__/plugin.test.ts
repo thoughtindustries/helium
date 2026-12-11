@@ -46,6 +46,7 @@ const schema = buildSchema(/* GraphQL */ `
     slug: Slug!
     status: Status!
     author: Author
+    lessons(first: Int): [String]
   }
 
   type Orphan {
@@ -70,6 +71,7 @@ const documents: Types.DocumentFile[] = [
           author {
             name
           }
+          lessons(first: 1)
         }
       }
     `)
@@ -115,7 +117,8 @@ describe('@thoughtindustries/graphql-codegen-plugin', () => {
 
   it('does not emit field argument types', () => {
     const { content } = run();
-    expect(content).not.toContain('QueryCoursesArgs');
+    expect(content).toContain('lessons?:');
+    expect(content).not.toContain('CourseLessonsArgs');
   });
 
   it('applies scalar mappings and wrapper definitions', () => {

@@ -84,17 +84,20 @@ describe('@thoughtindustries/hooks', () => {
       );
     };
 
-    it('fires only for clicks outside the element', () => {
-      const onOutside = jest.fn();
-      const { getByTestId } = render(<Box onOutside={onOutside} />);
+    it.each(['pointerDown', 'mouseDown'] as const)(
+      'fires only for %s events outside the element',
+      event => {
+        const onOutside = jest.fn();
+        const { getByTestId } = render(<Box onOutside={onOutside} />);
 
-      fireEvent.mouseDown(getByTestId('inside'));
-      fireEvent.mouseDown(getByTestId('child'));
-      expect(onOutside).not.toHaveBeenCalled();
+        fireEvent[event](getByTestId('inside'));
+        fireEvent[event](getByTestId('child'));
+        expect(onOutside).not.toHaveBeenCalled();
 
-      fireEvent.mouseDown(getByTestId('outside'));
-      expect(onOutside).toHaveBeenCalledTimes(1);
-    });
+        fireEvent[event](getByTestId('outside'));
+        expect(onOutside).toHaveBeenCalledTimes(1);
+      }
+    );
   });
 
   describe('useMedia', () => {

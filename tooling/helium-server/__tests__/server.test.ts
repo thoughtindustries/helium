@@ -2,16 +2,14 @@
  * @jest-environment node
  */
 import type { AddressInfo } from 'net';
-import type { Server } from 'http';
+import { createServer, IncomingHttpHeaders, Server } from 'http';
 
 const mockRenderPage = jest.fn();
-const mockTiFetch = jest.fn();
 const mockFetchUserAndAppearance = jest.fn();
 const mockFetchUser = jest.fn();
 const tiInstance = { instanceUrl: 'https://instance.test', apiKey: 'k', email: 'dev@example.com' };
 
 jest.mock('vike/server', () => ({ renderPage: mockRenderPage }));
-jest.mock('isomorphic-unfetch', () => ({ __esModule: true, default: mockTiFetch }));
 jest.mock('dotenv', () => ({ config: jest.fn() }));
 jest.mock('../src/utilities/find-ti-instance', () => ({
   __esModule: true,
@@ -101,17 +99,20 @@ describe('@thoughtindustries/helium-server server', () => {
 
   it('fetches appearance once, then the user per request from the authToken cookie', async () => {
     page({ statusCode: 200, body: 'ok' });
+    mockFetchUser.mockImplementation(async (_instance, token) => ({ id: `user-${token}` }));
     const get = await start('production');
 
-    await get('/', { headers: { cookie: 'authToken=abc' } });
-    await get('/', { headers: { cookie: 'authToken=abc' } });
+    await get('/', { headers: { cookie: 'authToken=a' } });
+    await get('/', { headers: { cookie: 'authToken=b' } });
 
     expect(mockFetchUserAndAppearance).toHaveBeenCalledTimes(1);
-    expect(mockFetchUserAndAppearance).toHaveBeenCalledWith(tiInstance, 'abc', true);
-    expect(mockFetchUser).toHaveBeenCalledWith(tiInstance, 'abc', true);
+    expect(mockFetchUserAndAppearance).toHaveBeenCalledWith(tiInstance, 'a', true);
+    expect(mockFetchUser).toHaveBeenCalledTimes(2);
+    expect(mockFetchUser).toHaveBeenLastCalledWith(tiInstance, 'b', true);
+    // the second learner must not get the first learner's user
     expect(mockRenderPage.mock.calls[1][0]).toMatchObject({
-      currentUser: { id: 'user-1' },
-      authToken: 'abc'
+      currentUser: { id: 'user-b' },
+      authToken: 'b'
     });
   });
 
@@ -144,13 +145,35 @@ describe('@thoughtindustries/helium-server server', () => {
     expect((await get('/nothing.pageContext.json')).status).toBe(404);
   });
 
+  // a real upstream, so the proxy uses the real fetch (native on Node 18+)
   describe('dev /graphql proxy', () => {
-    const tiResponds = (setCookies: string[]) =>
-      mockTiFetch.mockResolvedValue({
-        status: 200,
-        headers: { raw: () => ({ 'set-cookie': setCookies }) },
-        json: () => Promise.resolve({ data: { ok: true } })
+    let upstream: Server;
+    let upstreamUrl: string;
+    let received: { headers: IncomingHttpHeaders; body: unknown }[];
+    let setCookies: string[];
+
+    beforeEach(done => {
+      received = [];
+      setCookies = [];
+      upstream = createServer((req, res) => {
+        let raw = '';
+        req.on('data', chunk => (raw += chunk));
+        req.on('end', () => {
+          received.push({ headers: req.headers, body: JSON.parse(raw) });
+          if (setCookies.length) res.setHeader('Set-Cookie', setCookies);
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ data: { ok: true } }));
+        });
+      }).listen(0, () => {
+        upstreamUrl = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}/helium`;
+        done();
       });
+    });
+    afterEach(done => {
+      upstream.close(() => done());
+      upstream.closeAllConnections();
+    });
+
     const post = (send: Awaited<ReturnType<typeof start>>, body: unknown, headers = {}) =>
       send('/graphql', {
         method: 'POST',
@@ -159,34 +182,29 @@ describe('@thoughtindustries/helium-server server', () => {
       });
 
     it('forwards the authToken header and passes back the authToken cookie', async () => {
-      tiResponds(['other=1', 'authToken=new; Path=/']);
-      const send = await start('development');
+      setCookies = ['other=1', 'authToken=new; Path=/'];
+      const send = await start('development', upstreamUrl);
 
       const res = await post(send, { query: '{ ok }' }, { authToken: 'abc' });
 
       expect(await res.json()).toEqual({ data: { ok: true } });
       expect(res.headers.get('set-cookie')).toBe('authToken=new; Path=/');
-      const [url, options] = mockTiFetch.mock.calls[0];
-      expect(url).toBe(ENDPOINT);
-      expect(options.headers.authToken).toBe('abc');
-      expect(JSON.parse(options.body)).toEqual({ query: '{ ok }' });
+      expect(received).toHaveLength(1);
+      expect(received[0].headers.authtoken).toBe('abc');
+      expect(received[0].body).toEqual({ query: '{ ok }' });
     });
 
     it('impersonates the ti-config email when there is no token', async () => {
-      tiResponds([]);
-      const send = await start('development');
+      const send = await start('development', upstreamUrl);
 
       await post(send, { query: '{ ok }' });
       await post(send, [{ query: '{ a }' }]);
 
-      expect(JSON.parse(mockTiFetch.mock.calls[0][1].body)).toEqual({
+      expect(received[0].body).toEqual({
         query: '{ ok }',
         user: 'dev@example.com'
       });
-      expect(JSON.parse(mockTiFetch.mock.calls[1][1].body)).toEqual([
-        { query: '{ a }' },
-        { user: 'dev@example.com' }
-      ]);
+      expect(received[1].body).toEqual([{ query: '{ a }' }, { user: 'dev@example.com' }]);
     });
   });
 });

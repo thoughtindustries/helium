@@ -132,6 +132,9 @@ module.exports = {
   // The number of seconds after which a test is considered as slow and reported as such in the results.
   // slowTestThreshold: 5,
 
+  // Pin jest 28's snapshot format so a jest upgrade does not rewrite snapshots on its own
+  snapshotFormat: { escapeString: true, printBasicPrototype: true },
+
   // A list of paths to snapshot serializer modules Jest should use for snapshot testing
   // snapshotSerializers: [],
 
@@ -167,7 +170,12 @@ module.exports = {
 
   // A map from regular expressions to paths to transformers
   transform: {
-    '^.+\\.(ts|tsx)?$': 'ts-jest'
+    '^.+\\.(ts|tsx)?$': 'ts-jest',
+    // the helium-server worker is plain ESM JavaScript
+    '^.+/helium-server/worker/.+\\.js$': [
+      'babel-jest',
+      { presets: [['@babel/preset-env', { targets: { node: 'current' } }]] }
+    ]
   },
 
   // An array of regexp pattern strings that are matched against all source file paths, matched files will skip transformation
