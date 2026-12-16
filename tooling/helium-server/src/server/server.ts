@@ -100,10 +100,11 @@ export default async function setupHeliumServer(root: string, viteDevServer: any
       };
 
       fetch(heliumEndpoint, options)
-        // on Node 18+ 'isomorphic-unfetch' is the native fetch; getSetCookie() is missing from TS 4.9's types
+        // 'any': getSetCookie() is missing from TS 4.9's types (and from Node < 18.14), raw() is node-fetch only
         .then((tiRes: any) => {
           // forward authToken in header if set
-          const tiCookies: string[] = tiRes.headers.getSetCookie();
+          const tiCookies: string[] =
+            tiRes.headers.getSetCookie?.() ?? tiRes.headers.raw?.()['set-cookie'] ?? [];
           const tiAuthTokenCookie = tiCookies.find(c => cookieAuthTokenRegexp.test(c));
           if (tiAuthTokenCookie) {
             res.setHeader('set-cookie', tiAuthTokenCookie);

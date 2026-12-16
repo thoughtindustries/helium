@@ -194,6 +194,19 @@ describe('@thoughtindustries/helium-server server', () => {
       expect(received[0].body).toEqual({ query: '{ ok }' });
     });
 
+    it('still answers when Headers has no getSetCookie (Node < 18.14)', async () => {
+      const proto = Headers.prototype as any;
+      const { getSetCookie } = proto;
+      delete proto.getSetCookie;
+      try {
+        const send = await start('development', upstreamUrl);
+        const res = await post(send, { query: '{ ok }' });
+        expect(await res.json()).toEqual({ data: { ok: true } });
+      } finally {
+        proto.getSetCookie = getSetCookie;
+      }
+    });
+
     it('impersonates the ti-config email when there is no token', async () => {
       const send = await start('development', upstreamUrl);
 
