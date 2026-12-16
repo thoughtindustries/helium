@@ -100,15 +100,11 @@ export default async function setupHeliumServer(root: string, viteDevServer: any
       };
 
       fetch(heliumEndpoint, options)
-        /**
-         * since this runs in node env, 'isomorphic-unfetch` proxies to 'node-fetch`.
-         * 'node-fetch' offers API to extract cookies from response header, which
-         * is not part of the standard 'Response' type. cast the response to 'any' to
-         * avoid TS errors.
-         */
+        // 'any': getSetCookie() is missing from TS 4.9's types (and from Node < 18.14), raw() is node-fetch only
         .then((tiRes: any) => {
           // forward authToken in header if set
-          const tiCookies: string[] = tiRes.headers.raw ? tiRes.headers.raw()['set-cookie'] : [];
+          const tiCookies: string[] =
+            tiRes.headers.getSetCookie?.() ?? tiRes.headers.raw?.()['set-cookie'] ?? [];
           const tiAuthTokenCookie = tiCookies.find(c => cookieAuthTokenRegexp.test(c));
           if (tiAuthTokenCookie) {
             res.setHeader('set-cookie', tiAuthTokenCookie);
